@@ -97,7 +97,7 @@ export function buildOverpassQuery(leaves: IndustryLeaf[], lat: number, lon: num
   for (const l of leaves) for (const [k, v] of l.osm) (byKey.get(k) ?? byKey.set(k, new Set()).get(k)!).add(v);
   const around = `(around:${Math.round(radius)},${lat.toFixed(6)},${lon.toFixed(6)})`;
   const clauses = [...byKey.entries()].map(([k, vals]) => `  nwr["${k}"~"^(${[...vals].join("|")})$"]["name"]${around};`);
-  return `[out:json][timeout:50];\n(\n${clauses.join("\n")}\n);\nout center tags qt ${limit};`;
+  return `[out:json][timeout:50];\n(\n${clauses.join("\n")}\n);\nout body center qt ${limit};`;
 }
 
 interface OverpassElement {
@@ -112,8 +112,11 @@ interface OverpassElement {
 async function overpass(req: DiscoveryRequest, leaves: IndustryLeaf[]): Promise<DiscoveryResult> {
   const query = buildOverpassQuery(leaves, req.lat, req.lon, req.radiusMeters, Math.ceil(req.limit * 1.5));
   const errors: string[] = [];
+  let bestPartial: DiscoveryResult | undefined;
   for (const endpoint of config.overpassUrls) {
+    let host = "Overpass endpoint";
     try {
+      host = new URL(endpoint).hostname;
       const data = await providerJson<{ elements: OverpassElement[]; remark?: string }>("overpass", endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -121,6 +124,9 @@ async function overpass(req: DiscoveryRequest, leaves: IndustryLeaf[]): Promise<
         timeoutMs: 60_000,
         signal: req.signal,
       });
+      if (!Array.isArray(data?.elements)) {
+        throw new ProviderError("overpass", data?.remark || "Missing Overpass results");
+      }
       const businesses: DiscoveredBusiness[] = [];
       for (const el of data.elements) {
         const lat = el.lat ?? el.center?.lat;
@@ -129,12 +135,24 @@ async function overpass(req: DiscoveryRequest, leaves: IndustryLeaf[]): Promise<
         const b = fromOsmTags(`${el.type}/${el.id}`, lat, lon, el.tags, req);
         if (b) businesses.push(b);
       }
-      const warnings = data.remark ? [`Overpass: ${data.remark}`] : [];
-      return { provider: `OpenStreetMap via Overpass (${new URL(endpoint).hostname})`, businesses, warnings, rawCount: data.elements.length };
+      const result: DiscoveryResult = {
+        provider: `OpenStreetMap via Overpass (${host})`,
+        businesses,
+        warnings: [],
+        rawCount: data.elements.length,
+      };
+      if (!data.remark) return result;
+      // Overpass can return HTTP 200 with a runtime error and incomplete data.
+      errors.push(`${host}: ${data.remark}`);
+      if (businesses.length > (bestPartial?.businesses.length ?? 0)) bestPartial = result;
     } catch (e) {
       if (req.signal?.aborted) throw e;
-      errors.push((e as Error).message);
+      errors.push(`${host}: ${(e as Error).message}`);
     }
+  }
+  if (bestPartial) {
+    bestPartial.warnings.push("Overpass returned partial results. No mirror completed the search.", ...errors);
+    return bestPartial;
   }
   throw new ProviderError("overpass", `All Overpass endpoints failed: ${errors.join(" | ")}`);
 }
