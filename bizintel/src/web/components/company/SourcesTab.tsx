@@ -20,19 +20,23 @@ export function SourcesTab({ id, poll, business: b }: TabProps & { business: Bus
     groups.set(e.sourceUrl, [...(groups.get(e.sourceUrl) ?? []), e]);
   }
   const unsourced = (evidence ?? []).filter((e) => !e.sourceUrl);
+  const osm = b.sourceProvider === "osm";
+  const listingUrl = osm ? `https://www.openstreetmap.org/${b.sourceRef}` : b.sourceUrl;
 
   return (
     <div className="space-y-5">
       <section className="panel" aria-labelledby="listing-src">
         <div className="panel-header">
           <h2 id="listing-src" className="t-card-title">Listing source</h2>
-          <Badge>Map provider</Badge>
+          <Badge>{osm ? "Map provider" : "Web search"}</Badge>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm">
-          <span>Business name, location, category{b.websiteSource?.startsWith("Map") ? ", website" : ""}{b.phoneSource?.startsWith("Map") ? ", phone" : ""} from OpenStreetMap ({b.sourceRef})</span>
-          <a className="link inline-flex items-center gap-1" href={`https://www.openstreetmap.org/${b.sourceRef}`} target="_blank" rel="noopener noreferrer">
-            View on OpenStreetMap <ExternalLink size={11} />
-          </a>
+          <span>{osm ? `OpenStreetMap listing (${b.sourceRef})` : "Business listing surfaced by Experiential Labs. Street address matched by the configured geocoder."}</span>
+          {listingUrl && (
+            <a className="link inline-flex items-center gap-1" href={listingUrl} target="_blank" rel="noopener noreferrer">
+              {osm ? "View on OpenStreetMap" : "View cited listing"} <ExternalLink size={11} />
+            </a>
+          )}
         </div>
       </section>
 

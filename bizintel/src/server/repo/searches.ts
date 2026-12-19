@@ -1,5 +1,5 @@
 import { stagesForDepth } from "../../shared/domain";
-import type { ProviderIssue, SearchCounters, SearchRecord, SearchStage, StageKey, StageStatus } from "../../shared/types";
+import type { ProviderIssue, SearchCounters, SearchRecord, SearchStage, StageKey, StageStatus, UnmappedProspect } from "../../shared/types";
 import { all, get, run } from "../db";
 import { notFound, nowIso, parseJson } from "../util";
 
@@ -23,6 +23,7 @@ interface SearchRow {
   created_at: string;
   started_at: string | null;
   finished_at: string | null;
+  unmapped_prospects?: string | null;
 }
 
 export const EMPTY_COUNTERS: SearchCounters = { discovered: 0, unique: 0, websites: 0, contacts: 0, researched: 0, failed: 0, skipped: 0 };
@@ -48,6 +49,7 @@ function toSearch(r: SearchRow): SearchRecord {
     createdAt: r.created_at,
     startedAt: r.started_at,
     finishedAt: r.finished_at,
+    ...(r.unmapped_prospects ? { unmappedProspects: parseJson<UnmappedProspect[]>(r.unmapped_prospects, []) } : {}),
   };
 }
 
@@ -61,7 +63,10 @@ export function insertSearch(s: Omit<SearchRecord, "stages" | "counters" | "issu
 }
 
 export function getSearch(id: string): SearchRecord {
-  const row = get<SearchRow>(`SELECT * FROM searches WHERE id = ?`, [id]);
+  const row = get<SearchRow>(
+    `SELECT s.*, f.prospects AS unmapped_prospects
+     FROM searches s LEFT JOIN search_web_fallbacks f ON f.search_id = s.id WHERE s.id = ?`, [id],
+  );
   if (!row) throw notFound("Search");
   return toSearch(row);
 }
@@ -109,6 +114,14 @@ export function addIssue(id: string, provider: string, message: string) {
   const s = getSearch(id);
   const issues: ProviderIssue[] = [...s.issues, { provider, message: message.slice(0, 400), at: nowIso() }].slice(-50);
   run(`UPDATE searches SET issues = ? WHERE id = ?`, [JSON.stringify(issues), id]);
+}
+
+export function saveUnmappedProspects(id: string, prospects: UnmappedProspect[]) {
+  run(
+    `INSERT INTO search_web_fallbacks (search_id, prospects) VALUES (?, ?)
+     ON CONFLICT(search_id) DO UPDATE SET prospects = excluded.prospects`,
+    [id, JSON.stringify(prospects)],
+  );
 }
 
 export function deleteSearch(id: string) {

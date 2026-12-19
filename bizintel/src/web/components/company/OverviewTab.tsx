@@ -25,6 +25,7 @@ export function OverviewTab({ id, poll, onResearch, business: b }: TabProps & { 
   const emails = contacts.filter((c) => c.email);
   const phones = contacts.filter((c) => c.phone);
   const group = industryGroupOf(b.industry);
+  const listingUrl = b.sourceProvider === "osm" ? `https://www.openstreetmap.org/${b.sourceRef}` : b.sourceUrl;
   const fact = (k: ReportSectionKey, label: string) => {
     const body = section(k);
     const items = ev(k);
@@ -91,11 +92,11 @@ export function OverviewTab({ id, poll, onResearch, business: b }: TabProps & { 
                 { label: "Listing category", value: b.category ?? "—" },
                 {
                   label: "Listing source",
-                  value: (
-                    <a className="link inline-flex items-center gap-1" href={b.sourceProvider === "osm" ? `https://www.openstreetmap.org/${b.sourceRef}` : "#"} target="_blank" rel="noopener noreferrer">
-                      OpenStreetMap {b.sourceRef} <ExternalLink size={11} />
+                  value: listingUrl ? (
+                    <a className="link inline-flex items-center gap-1" href={listingUrl} target="_blank" rel="noopener noreferrer">
+                      {b.sourceProvider === "osm" ? `OpenStreetMap ${b.sourceRef}` : "Cited web listing"} <ExternalLink size={11} />
                     </a>
-                  ),
+                  ) : "Source link unavailable",
                 },
               ]}
             />

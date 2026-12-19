@@ -1,6 +1,6 @@
 import { lazy, Suspense, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { Bookmark, BookmarkCheck, Clock, Map as MapIcon, MapPin, Pencil, RotateCw, Ruler, Shapes } from "lucide-react";
+import { Bookmark, BookmarkCheck, Clock, ExternalLink, Map as MapIcon, MapPin, Pencil, RotateCw, Ruler, Shapes } from "lucide-react";
 import { DEPTH_INFO, fromMeters } from "@shared/domain";
 import { industryLabel } from "@shared/industries";
 import { api, errorMessage } from "@/lib/api";
@@ -189,6 +189,27 @@ export default function SearchDetail() {
           />
         </div>
       </div>
+
+      {Boolean(s.unmappedProspects?.length) && (
+        <section className="panel" aria-labelledby="unmapped-prospects">
+          <div className="panel-header">
+            <div>
+              <h2 id="unmapped-prospects" className="t-card-title">Cited leads without map pins</h2>
+              <p className="t-meta">Web sources list these businesses. Their locations or distance could not be verified.</p>
+            </div>
+          </div>
+          <ul className="divide-y divide-border">
+            {s.unmappedProspects?.map((lead) => (
+              <li key={`${lead.sourceUrl}|${lead.address}|${lead.name}`} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+                <div><p className="font-medium">{lead.name}</p><p className="t-meta">{lead.address}</p></div>
+                <a className="link inline-flex items-center gap-1" href={lead.sourceUrl} target="_blank" rel="noopener noreferrer">
+                  View source <ExternalLink size={12} aria-hidden />
+                </a>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <ConfirmDialog
         open={confirmCancel}

@@ -55,7 +55,7 @@ tests/        Vitest unit tests (extraction, grounding, scoring, dedupe, CSV saf
 ### Search pipeline (background job, cancellable)
 
 1. **Resolve location**: the user always picks a geocoder suggestion explicitly; low-confidence matches need confirmation.
-2. **Discover**: OpenStreetMap via Overpass (radius query, mirror failover). If every mirror fails it falls back to Nominatim and records a "results may be incomplete" note on the search.
+2. **Discover**: OpenStreetMap via Overpass (radius query, mirror failover). If every mirror fails without usable results, BizIntel spends one available web-search call on an Experiential Labs shortlist (GPT-6 Luna by default). It considers up to five cited business locations and adds map pins only for matching street addresses inside the requested radius using Photon or configured LocationIQ. Cited leads whose coordinates or distance cannot be checked appear in a separate unpinned list. Fallback results are labeled incomplete. Public Nominatim is not used for category scans. See the [OSM Nominatim usage policy](https://operations.osmfoundation.org/policies/nominatim/).
 3. **Dedupe**: collapses the same place mapped twice and keeps the closest N.
 4. **Identify websites** (Standard/Deep): a web search is accepted only when the domain contains a distinctive token of the business name, never a directory or social site.
 5. **Enrich contacts**: respects robots.txt and crawls a bounded number of key pages (home, contact, about, services…). It extracts `mailto:`/`tel:` links, visible addresses and phone numbers, and schema.org data.
@@ -80,7 +80,7 @@ GPT-6 Luna is the default. The model menu also includes Claude Haiku 5.5 and GPT
 | Provider | Purpose | Credential | Status |
 |---|---|---|---|
 | Photon (OSM) | Location autocomplete | none | working |
-| Nominatim (OSM) | Reverse geocoding, fallback discovery | none (1 req/s policy) | working |
+| Nominatim (OSM) | Reverse geocoding | none (1 req/s policy) | working |
 | Overpass (OSM) | Radius business discovery | none | working (mirror failover) |
 | Built-in crawler | Official website pages | none | working |
 | Experiential Labs Web Search | Official website lookup and third-party citations | Experiential Labs `LLM_API_KEY` or `EXPLABS_WEB_SEARCH_API_KEY` | Uses `EXPLABS_WEB_SEARCH_MODEL` (default `gpt-6-luna`) |

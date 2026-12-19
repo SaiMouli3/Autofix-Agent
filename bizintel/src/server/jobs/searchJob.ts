@@ -6,7 +6,7 @@ import { discoverBusinesses, type DiscoveredBusiness } from "../providers/discov
 import { reverse } from "../providers/geocode";
 import { getBusiness, updateBusiness, upsertDiscovered } from "../repo/businesses";
 import { logActivity } from "../repo/research";
-import { addIssue, bumpCounters, getSearch, insertSearch, patchSearch, setCounters, setStage } from "../repo/searches";
+import { addIssue, bumpCounters, getSearch, insertSearch, patchSearch, saveUnmappedProspects, setCounters, setStage } from "../repo/searches";
 import { getConfig } from "../repo/workspace";
 import { Budget, enrichFromWebsite, identifyWebsite, researchCompany } from "../research/researcher";
 import { industryLabel } from "../../shared/industries";
@@ -117,9 +117,12 @@ async function runSearch(id: string) {
       limit: search.maxBusinesses,
       country: loc2.country,
       countryCode: loc2.countryCode,
+      locationLabel: loc2.label,
+      takeWebFallback: () => budget.take("web"),
       signal,
     });
     patchSearch(id, { discovery_provider: found.provider });
+    if (found.unmappedProspects?.length) saveUnmappedProspects(id, found.unmappedProspects);
     found.warnings.forEach((w) => noteIssue(id, "Discovery", w));
     setCounters(id, { discovered: found.businesses.length });
     done("discover", `${found.businesses.length} places from ${found.provider}`);

@@ -292,7 +292,9 @@ export default function Discover() {
             {discoveryDown && (
               <div className="mt-4">
                 <InlineAlert tone="warning" title="Primary discovery source is unavailable">
-                  Searches will fall back to a source with lower coverage.
+                  {webSearch?.configured
+                    ? "If all map mirrors fail, BizIntel can use one web-search call for cited business leads. Map pins require verified street addresses."
+                    : "Configure Experiential Labs in Data Sources to enable fallback discovery."}
                 </InlineAlert>
               </div>
             )}

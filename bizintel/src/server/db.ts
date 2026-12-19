@@ -39,6 +39,11 @@ CREATE TABLE IF NOT EXISTS searches (
   finished_at TEXT
 );
 
+CREATE TABLE IF NOT EXISTS search_web_fallbacks (
+  search_id TEXT PRIMARY KEY REFERENCES searches(id) ON DELETE CASCADE,
+  prospects TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS businesses (
   id TEXT PRIMARY KEY,
   source_provider TEXT NOT NULL,

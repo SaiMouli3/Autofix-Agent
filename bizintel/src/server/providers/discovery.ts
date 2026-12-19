@@ -1,11 +1,13 @@
+import type { UnmappedProspect } from "../../shared/types";
 import { classifyOsmTags, expandIndustries, type IndustryLeaf } from "../../shared/industries";
 import { haversineMeters } from "../../shared/domain";
 import { config } from "../config";
 import { ProviderError, providerJson } from "./http";
-import { nominatimLimit } from "./geocode";
+import { autocomplete } from "./geocode";
+import { searchCitedProspects, webSearchConfigured } from "./webSearch";
 
 export interface DiscoveredBusiness {
-  provider: "osm";
+  provider: "osm" | "web_search";
   ref: string;
   name: string;
   lat: number;
@@ -32,6 +34,8 @@ export interface DiscoveryRequest {
   countryCode: string | null;
   country: string | null;
   signal?: AbortSignal;
+  locationLabel?: string;
+  takeWebFallback?: () => boolean;
 }
 
 export interface DiscoveryResult {
@@ -39,6 +43,7 @@ export interface DiscoveryResult {
   businesses: DiscoveredBusiness[];
   warnings: string[];
   rawCount: number;
+  unmappedProspects?: UnmappedProspect[];
 }
 
 const humanize = (s: string) => s.replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase());
@@ -158,87 +163,103 @@ async function overpass(req: DiscoveryRequest, leaves: IndustryLeaf[]): Promise<
   throw new ProviderError("overpass", `All Overpass endpoints failed: ${errors.join(" | ")}`);
 }
 
-interface NominatimPlace {
-  osm_type: string;
-  osm_id: number;
-  lat: string;
-  lon: string;
-  name: string;
-  category: string;
-  type: string;
-  address?: Record<string, string>;
-  extratags?: Record<string, string>;
-}
+const addressKey = (value: string) => value.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 
-async function nominatimFallback(req: DiscoveryRequest, leaves: IndustryLeaf[]): Promise<DiscoveryResult> {
-  const dLat = req.radiusMeters / 111_320;
-  const dLon = req.radiusMeters / (111_320 * Math.cos((req.lat * Math.PI) / 180));
-  const viewbox = [req.lon - dLon, req.lat + dLat, req.lon + dLon, req.lat - dLat].map((n) => n.toFixed(6)).join(",");
-  // Bound the number of requests: the public instance allows one per second.
-  const MAX_TERMS = 12;
-  const terms = leaves.slice(0, MAX_TERMS);
-  const warnings = ["Primary discovery provider (Overpass) was unavailable. Results come from Nominatim, which returns at most 50 places per category and has lower coverage."];
-  if (leaves.length > MAX_TERMS) warnings.push(`Only the first ${MAX_TERMS} of ${leaves.length} selected categories were searched by the fallback provider.`);
-  const out = new Map<string, DiscoveredBusiness>();
-  let raw = 0;
-  let successfulRequests = 0;
-  for (const leaf of terms) {
+async function discoverViaWeb(req: DiscoveryRequest, leaves: IndustryLeaf[]): Promise<DiscoveryResult> {
+  const limit = Math.min(req.limit, 5);
+  const query = JSON.stringify({
+    location: req.locationLabel ?? [req.country, req.countryCode].filter(Boolean).join(", "),
+    center: { latitude: req.lat, longitude: req.lon },
+    radiusMeters: req.radiusMeters,
+    industries: leaves.map(({ key, label }) => ({ key, label })),
+    maximumResults: limit,
+  });
+  const candidates = await searchCitedProspects(query, limit, req.signal);
+  const industries = new Map(leaves.map((leaf) => [leaf.key, leaf.label]));
+  const businesses = new Map<string, DiscoveredBusiness>();
+  const unmapped = new Map<string, UnmappedProspect>();
+  const warnings = [`Overpass was unavailable. Experiential Labs (${config.webSearch.model}) returned a limited shortlist from public web sources.`];
+  let geocoderUnavailable = false;
+  for (const candidate of candidates) {
     req.signal?.throwIfAborted();
-    const url = `${config.nominatimUrl}/search?format=jsonv2&q=${encodeURIComponent(leaf.term)}&viewbox=${viewbox}&bounded=1&extratags=1&addressdetails=1&limit=50`;
-    let places: NominatimPlace[];
-    try {
-      places = await nominatimLimit(() => providerJson<NominatimPlace[]>("nominatim", url, { signal: req.signal, timeoutMs: 20_000 }));
-    } catch (e) {
-      if (req.signal?.aborted) throw e;
-      warnings.push(`Nominatim search for "${leaf.term}" failed: ${(e as Error).message}`);
+    const label = industries.get(candidate.industryKey);
+    if (!label) continue;
+    const ref = `${addressKey(candidate.name)}|${addressKey(candidate.address)}`;
+    if (businesses.has(ref) || unmapped.has(ref)) continue;
+    const { name, address, sourceUrl } = candidate;
+    const street = addressKey(address.split(",")[0]);
+    if (geocoderUnavailable || !/\d/.test(street) || !/\p{L}/u.test(street)) {
+      unmapped.set(ref, { name, address, sourceUrl });
       continue;
     }
-    successfulRequests++;
-    raw += places.length;
-    for (const p of places) {
-      const lat = Number(p.lat);
-      const lon = Number(p.lon);
-      if (haversineMeters(req.lat, req.lon, lat, lon) > req.radiusMeters) continue;
-      const a = p.address ?? {};
-      const tags: Record<string, string> = {
-        ...p.extratags,
-        [p.category]: p.type,
-        name: p.name,
-        ...(a.house_number ? { "addr:housenumber": a.house_number } : {}),
-        ...(a.road ? { "addr:street": a.road } : {}),
-        ...((a.city ?? a.town ?? a.village) ? { "addr:city": (a.city ?? a.town ?? a.village)! } : {}),
-        ...(a.state ? { "addr:state": a.state } : {}),
-        ...(a.postcode ? { "addr:postcode": a.postcode } : {}),
-        ...(a.country_code ? { "addr:country": a.country_code } : {}),
-      };
-      const b = fromOsmTags(`${p.osm_type}/${p.osm_id}`, lat, lon, tags, { country: a.country ?? req.country, countryCode: req.countryCode });
-      if (b && !out.has(b.ref)) out.set(b.ref, { ...b, industry: b.industry ?? leaf.key });
+    try {
+      // Verify individual addresses. The public Nominatim endpoint is not used for this automated list.
+      const locations = await autocomplete(address, req.signal, { fallback: Boolean(config.locationiqApiKey) });
+      const matches = locations.filter((location) =>
+        ["house", "building", "address"].includes(location.kind) &&
+        ` ${addressKey(location.label)} `.includes(` ${street} `) &&
+        Number.isFinite(location.lat) && Number.isFinite(location.lon),
+      );
+      const nearby = matches.filter((location) =>
+        (!req.countryCode || location.countryCode === req.countryCode) &&
+        haversineMeters(req.lat, req.lon, location.lat, location.lon) <= req.radiusMeters,
+      );
+      if (matches.length && !nearby.length) continue;
+      const point = nearby[0];
+      if (!point || nearby.some((location) => haversineMeters(point.lat, point.lon, location.lat, location.lon) > 100)) {
+        unmapped.set(ref, { name, address, sourceUrl });
+        continue;
+      }
+      businesses.set(ref, {
+        provider: "web_search", ref, name, address,
+        lat: point.lat, lon: point.lon, country: point.country ?? req.country, countryCode: point.countryCode ?? req.countryCode,
+        city: null, region: point.region, category: label, industry: candidate.industryKey,
+        website: null, phone: null, email: null, tags: { source_url: sourceUrl },
+      });
+    } catch {
+      req.signal?.throwIfAborted();
+      geocoderUnavailable = true;
+      unmapped.set(ref, { name, address, sourceUrl });
+      warnings.push("Address verification became unavailable. Cited leads with unverified locations are shown separately.");
     }
-    if (out.size >= req.limit * 1.5) break;
   }
-  if (terms.length && !successfulRequests) {
-    throw new ProviderError("nominatim", `Fallback discovery failed: ${warnings[1] ?? warnings[0]}`);
-  }
-  return { provider: "OpenStreetMap via Nominatim (fallback)", businesses: [...out.values()], warnings, rawCount: raw };
+  const excluded = candidates.length - businesses.size - unmapped.size;
+  if (excluded) warnings.push(`${excluded} duplicate, out-of-area, or out-of-industry candidates were excluded.`);
+  if (unmapped.size) warnings.push(`${unmapped.size} cited leads could not be placed on the map.`);
+  if (!businesses.size && !unmapped.size) warnings.push("The fallback returned no matching business locations.");
+  return {
+    provider: `Experiential Labs Web Search (${config.webSearch.model})`,
+    businesses: [...businesses.values()],
+    warnings,
+    rawCount: candidates.length,
+    unmappedProspects: [...unmapped.values()],
+  };
 }
 
 export async function discoverBusinesses(req: DiscoveryRequest): Promise<DiscoveryResult> {
   const leaves = expandIndustries(req.industries);
+  if (!leaves.length) throw new ProviderError("overpass", "No supported industries were selected.");
   try {
     return await overpass(req, leaves);
   } catch (e) {
-    if (req.signal?.aborted) throw e;
+    req.signal?.throwIfAborted();
+    const overpassError = (e as Error).message;
+    if (!webSearchConfigured()) {
+      throw new ProviderError("overpass", `${overpassError} | Configure Experiential Labs to enable fallback discovery.`);
+    }
+    if (!req.takeWebFallback?.()) {
+      throw new ProviderError("overpass", `${overpassError} | The web-search budget does not allow fallback discovery.`);
+    }
     try {
-      const fallback = await nominatimFallback(req, leaves);
-      fallback.warnings.unshift((e as Error).message);
-      return fallback;
+      const result = await discoverViaWeb(req, leaves);
+      result.warnings.unshift(overpassError);
+      return result;
     } catch (fallbackError) {
       req.signal?.throwIfAborted();
-      throw new ProviderError("overpass", `${(e as Error).message} | ${(fallbackError as Error).message}`);
+      throw new ProviderError("overpass", `${overpassError} | Experiential Labs fallback failed: ${(fallbackError as Error).message}`);
     }
   }
 }
-
 
 /** Test Overpass itself so a working Nominatim fallback cannot mask a failed connection. */
 export async function testOverpass(): Promise<void> {

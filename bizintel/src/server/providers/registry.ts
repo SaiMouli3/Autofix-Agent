@@ -39,13 +39,13 @@ export const PROVIDERS: Record<ProviderKey, ProviderMeta> = {
   },
   nominatim: {
     name: "Nominatim (OpenStreetMap)",
-    purpose: "Geocoding and fallback business discovery",
+    purpose: "Reverse geocoding",
     requiresKey: false,
     docsUrl: "https://operations.osmfoundation.org/policies/nominatim/",
     testable: true,
     configured: () => true,
     key: () => null,
-    detail: () => "Public instance limited to 1 request per second. Fallback discovery has lower coverage than Overpass.",
+    detail: () => "Public instance limited to 1 request per second. Radius discovery uses Overpass.",
   },
   overpass: {
     name: "Overpass API (OpenStreetMap)",

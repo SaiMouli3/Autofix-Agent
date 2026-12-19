@@ -9,6 +9,7 @@ export interface BusinessRow {
   id: string;
   source_provider: string;
   source_ref: string;
+  raw?: string | null;
   name: string;
   category: string | null;
   industry: string | null;
@@ -64,6 +65,7 @@ export function toBusiness(r: BusinessRow): Business {
     qualificationStatus: r.qualification_status as QualificationStatus,
     sourceProvider: r.source_provider,
     sourceRef: r.source_ref,
+    ...(r.source_provider === "web_search" ? { sourceUrl: parseJson<{ source_url?: string }>(r.raw ?? "{}", {}).source_url ?? null } : {}),
     tags: parseJson<string[]>(r.tags, []),
     saved: r.saved === 1,
     lastResearchedAt: r.last_researched_at,
@@ -85,20 +87,20 @@ export const getBusiness = (id: string) => toBusiness(getBusinessRow(id));
 export function upsertDiscovered(d: DiscoveredBusiness): { id: string; created: boolean } {
   const existing = get<{ id: string }>(`SELECT id FROM businesses WHERE source_provider = ? AND source_ref = ?`, [d.provider, d.ref]);
   const now = nowIso();
+  const src = d.provider === "osm" ? "Map listing (OpenStreetMap)" : "Cited web listing (Experiential Labs)";
   if (existing) {
     run(
       `UPDATE businesses SET name=?, category=COALESCE(?, category), industry=COALESCE(?, industry), address=COALESCE(?, address),
         city=COALESCE(?, city), region=COALESCE(?, region), country=COALESCE(?, country), country_code=COALESCE(?, country_code),
-        lat=?, lon=?, website=COALESCE(website, ?), website_source=COALESCE(website_source, CASE WHEN ? IS NOT NULL THEN 'Map listing (OpenStreetMap)' END),
-        phone=COALESCE(phone, ?), phone_source=COALESCE(phone_source, CASE WHEN ? IS NOT NULL THEN 'Map listing (OpenStreetMap)' END),
-        email=COALESCE(email, ?), email_source=COALESCE(email_source, CASE WHEN ? IS NOT NULL THEN 'Map listing (OpenStreetMap)' END),
+        lat=?, lon=?, website=COALESCE(website, ?), website_source=COALESCE(website_source, CASE WHEN ? IS NOT NULL THEN ? END),
+        phone=COALESCE(phone, ?), phone_source=COALESCE(phone_source, CASE WHEN ? IS NOT NULL THEN ? END),
+        email=COALESCE(email, ?), email_source=COALESCE(email_source, CASE WHEN ? IS NOT NULL THEN ? END),
         raw=?, updated_at=? WHERE id=?`,
-      [d.name, d.category, d.industry, d.address, d.city, d.region, d.country, d.countryCode, d.lat, d.lon, d.website, d.website, d.phone, d.phone, d.email, d.email, JSON.stringify(d.tags), now, existing.id],
+      [d.name, d.category, d.industry, d.address, d.city, d.region, d.country, d.countryCode, d.lat, d.lon, d.website, d.website, src, d.phone, d.phone, src, d.email, d.email, src, JSON.stringify(d.tags), now, existing.id],
     );
     return { id: existing.id, created: false };
   }
   const id = newId("biz");
-  const src = "Map listing (OpenStreetMap)";
   run(
     `INSERT INTO businesses (id, source_provider, source_ref, name, category, industry, address, city, region, country, country_code, lat, lon,
       website, website_source, phone, phone_source, email, email_source, research_status, raw, created_at, updated_at)

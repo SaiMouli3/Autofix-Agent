@@ -83,6 +83,12 @@ export interface ProviderIssue {
   at: string;
 }
 
+export interface UnmappedProspect {
+  name: string;
+  address: string;
+  sourceUrl: string;
+}
+
 export interface SearchRecord {
   id: string;
   name: string;
@@ -103,6 +109,7 @@ export interface SearchRecord {
   createdAt: string;
   startedAt: string | null;
   finishedAt: string | null;
+  unmappedProspects?: UnmappedProspect[];
   /** Live counts over this search's stored results (only on single-search reads). */
   resultSummary?: { withEmail: number; withPhone: number };
 }
@@ -142,6 +149,7 @@ export interface Business {
   qualificationStatus: QualificationStatus;
   sourceProvider: string;
   sourceRef: string;
+  sourceUrl?: string | null;
   tags: string[];
   saved: boolean;
   lastResearchedAt: string | null;
