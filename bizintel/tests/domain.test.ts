@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildOverpassQuery, fromOsmTags } from "../src/server/providers/discovery";
-import { expandIndustries } from "../src/shared/industries";
+import { classifyOsmTags, expandIndustries, industryFilterKeys, industryGroupOf } from "../src/shared/industries";
 import { defaultUnitFor, haversineMeters, toMeters } from "../src/shared/domain";
 import { csvCell } from "../src/server/jobs/exportJob";
 import { dedupe } from "../src/server/jobs/searchJob";
@@ -81,4 +81,15 @@ describe("scoring", () => {
     const r = scoreBusiness({ business: biz(), contacts: [], evidence: [...ev], report: null, pageText: "", config: { ...DEFAULT_QUALIFICATION, needKeywords: ["online booking"] } });
     expect(r.components.find((c) => c.key === "need_signals")!.value).toBe(0);
   });
+});
+
+it("offers separate Warehousing and Manufacturing groups while preserving saved industry keys", () => {
+  expect(expandIndustries(["warehousing"]).map((leaf) => leaf.key)).toEqual(["logistics.warehousing"]);
+  expect(expandIndustries(["industrial"]).map((leaf) => leaf.key)).toContain("industrial.manufacturing");
+  expect(expandIndustries(["industrial"]).map((leaf) => leaf.key)).not.toContain("logistics.warehousing");
+  expect(expandIndustries(["logistics"]).map((leaf) => leaf.key)).not.toContain("logistics.warehousing");
+  expect(industryGroupOf("industrial")?.label).toBe("Manufacturing");
+  expect(industryGroupOf("logistics.warehousing")?.label).toBe("Warehousing");
+  expect(classifyOsmTags({ industrial: "warehouse", man_made: "works" })?.key).toBe("logistics.warehousing");
+  expect(industryFilterKeys(["warehousing"])).toContain("industrial.logistics");
 });

@@ -63,7 +63,7 @@ tests/        Vitest unit tests (extraction, grounding, scoring, dedupe, CSV saf
 7. **Analyze opportunities**: a deterministic, explainable score built from workspace-configured weights.
 8. **Prepare results**.
 
-Manufacturing & Industrial and Logistics & Supply Chain are separate Discover groups with sector-specific research guidance. Saved Logistics & Warehousing filters still match logistics offices and warehouses.
+Warehousing, Manufacturing, and Logistics & Supply Chain are separate Discover groups with sector-specific research guidance. Saved Logistics & Warehousing filters still match logistics offices and warehouses.
 
 Experiential Labs web search uses the existing Experiential Labs key by default. Third-party claims require a source excerpt supplied with the citation. Company pages are retrieved by the existing robots-aware website crawler.
 

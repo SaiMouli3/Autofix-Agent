@@ -108,10 +108,16 @@ export const INDUSTRIES: IndustryGroup[] = [
     ],
   },
   {
+    key: "warehousing",
+    label: "Warehousing",
+    children: [
+      leaf("logistics.warehousing", "Warehouses & Distribution Centers", [["industrial", "warehouse"]], "warehouse and distribution center"),
+    ],
+  },
+  {
     key: "logistics",
     label: "Logistics & Supply Chain",
     children: [
-      leaf("logistics.warehousing", "Warehousing & Distribution", [["industrial", "warehouse"]], "warehouse and distribution center"),
       leaf("logistics.freight", "Freight Carriers & Forwarders", [["office", "transport"]], "freight forwarder"),
       leaf("logistics.courier", "Courier & Parcel Delivery", [["office", "courier"]], "courier"),
       leaf("logistics.third_party", "Third-Party Logistics & Fulfillment", [["office", "logistics"]], "third-party logistics"),
@@ -119,9 +125,9 @@ export const INDUSTRIES: IndustryGroup[] = [
   },
   {
     key: "industrial",
-    label: "Manufacturing & Industrial",
+    label: "Manufacturing",
     children: [
-      leaf("industrial.manufacturing", "Manufacturing", [["man_made", "works"], ["industrial", "factory"]], "manufacturer"),
+      leaf("industrial.manufacturing", "Factories & Production Sites", [["man_made", "works"], ["industrial", "factory"]], "manufacturer"),
       leaf("industrial.metal", "Metalwork", [["craft", "metal_construction"], ["craft", "welder"]], "metal fabrication"),
       leaf("industrial.printing", "Printing", [["craft", "printer"], ["shop", "copyshop"]], "printing company"),
       leaf("industrial.supplies", "Industrial & Trade Suppliers", [["shop", "trade"]], "industrial supply company"),
@@ -179,6 +185,7 @@ const LEGACY_LOGISTICS = "industrial.logistics";
 const legacyLogisticsKeys = ["logistics.third_party", "logistics.warehousing"];
 const leafIndex = new Map(INDUSTRY_LEAVES.map((l) => [l.key, l]));
 const groupIndex = new Map(INDUSTRIES.map((g) => [g.key, g]));
+const leafGroups = new Map(INDUSTRIES.flatMap((group) => group.children.map((child) => [child.key, group] as const)));
 
 /** Expand a selection of group and/or leaf keys into a de-duplicated list of leaves. */
 export function expandIndustries(keys: string[]): IndustryLeaf[] {
@@ -209,7 +216,7 @@ export function industryLabel(key: string | null | undefined): string {
 export function industryGroupOf(key: string | null | undefined): IndustryGroup | undefined {
   if (!key) return undefined;
   if (key === LEGACY_LOGISTICS) return groupIndex.get("logistics");
-  return groupIndex.get(key.split(".")[0]);
+  return groupIndex.get(key) ?? leafGroups.get(key);
 }
 
 /** Map an OSM tag set to the most specific matching industry leaf. */

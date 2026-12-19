@@ -217,6 +217,7 @@ Rules:
 Reply with a single JSON object only.`;
 
 const SECTOR_RESEARCH_PRIORITIES: Record<string, string> = {
+  warehousing: "Check for published warehouse locations, storage types, fulfillment services, and coverage areas. Report capacity or temperature controls only where sourced.",
   industrial: "Check for published products, production processes, capabilities, certifications and industries served. Keep company claims separate from independent evidence.",
   logistics: "Check for published routes, service areas, freight modes, warehousing and fulfillment services. Include capacity, temperature controls or accreditations only where sourced.",
 };
