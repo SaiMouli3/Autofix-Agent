@@ -5,6 +5,7 @@ import { BlockSkeleton, ErrorState } from "./components/ui/States";
 
 const Overview = lazy(() => import("./pages/Overview"));
 const Discover = lazy(() => import("./pages/Discover"));
+const BusinessChat = lazy(() => import("./pages/BusinessChat"));
 const SearchDetail = lazy(() => import("./pages/SearchDetail"));
 const SearchHistory = lazy(() => import("./pages/SearchHistory"));
 const Businesses = lazy(() => import("./pages/Businesses"));
@@ -48,6 +49,7 @@ export function App() {
                 <Routes>
                   <Route index element={<Overview />} />
                   <Route path="discover" element={<Discover />} />
+                  <Route path="business-chat" element={<BusinessChat />} />
                   <Route path="searches" element={<SearchHistory />} />
                   <Route path="searches/:id" element={<SearchDetail />} />
                   <Route path="businesses" element={<Businesses />} />

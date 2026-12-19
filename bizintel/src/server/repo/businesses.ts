@@ -1,5 +1,5 @@
 import type { SQLInputValue } from "../db";
-import { expandIndustries } from "../../shared/industries";
+import { industryFilterKeys } from "../../shared/industries";
 import type { Business, BusinessQuery, Page, QualificationStatus, ResearchStatus } from "../../shared/types";
 import { all, get, run } from "../db";
 import type { DiscoveredBusiness } from "../providers/discovery";
@@ -147,7 +147,7 @@ export function buildBusinessFilter(q: BusinessQuery): { from: string; where: st
     params.push(like, like, like, like);
   }
   if (q.industries?.length) {
-    const leaves = expandIndustries(q.industries).map((l) => l.key);
+    const leaves = industryFilterKeys(q.industries);
     where.push(`b.industry IN (${leaves.map(() => "?").join(",")})`);
     params.push(...leaves);
   }

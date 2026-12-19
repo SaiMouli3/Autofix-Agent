@@ -23,7 +23,7 @@ const STATE: Record<ProviderState, { tone: Tone; label: string }> = {
 };
 
 const ENV_HINT: Record<string, string> = {
-  tavily: "TAVILY_API_KEY",
+  web_search: "EXPLABS_WEB_SEARCH_API_KEY or the Experiential Labs LLM_API_KEY",
   llm: "LLM_BASE_URL, LLM_API_KEY, LLM_MODEL",
   overpass: "OVERPASS_URLS (optional)",
   nominatim: "NOMINATIM_URL (optional)",

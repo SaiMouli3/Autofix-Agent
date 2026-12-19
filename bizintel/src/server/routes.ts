@@ -13,7 +13,7 @@ import { cancelSearch, createSearch, failedBusinessIds } from "./jobs/searchJob"
 import { autocomplete } from "./providers/geocode";
 import { llmCredits, llmJson, llmModels } from "./providers/llm";
 import { listProviders, providerInfo, PROVIDERS, type ProviderKey } from "./providers/registry";
-import { tavilySearch } from "./providers/tavily";
+import { businessChat, businessChatModels, webSearch, webSearchConfigured } from "./providers/webSearch";
 import { businessIdsFor, getBusiness, queryBusinesses, setTags, updateBusiness } from "./repo/businesses";
 import { getExport, getExportRow, listExports } from "./repo/exports";
 import { addMembers, createList, deleteList, getList, listLists, listsForBusiness, removeMembers, updateList } from "./repo/lists";
@@ -409,6 +409,25 @@ export async function registerRoutes(app: FastifyInstance) {
   });
 
   // ── Data sources & settings ─────────────────────────────────────────────
+  app.get("/api/business-chat/models", async () => ({
+    configured: webSearchConfigured(),
+    models: businessChatModels(),
+  }));
+  app.post("/api/business-chat", async (req) => {
+    const { message, history, model } = z.object({
+      message: z.string().trim().min(1).max(800),
+      history: z.array(z.object({
+        question: z.string().trim().min(1).max(800),
+        answer: z.string().trim().min(1).max(1_600),
+      }).strict()).max(2).default([]),
+      model: z.string().trim().min(1).max(160).optional(),
+    }).strict().parse(req.body);
+    if (model && !businessChatModels().includes(model)) {
+      throw new HttpError(422, "invalid_model", "Choose a model from the Business chat menu.");
+    }
+    return businessChat(message, history, model ?? config.webSearch.model);
+  });
+
   app.get("/api/providers", async () => listProviders());
   app.post("/api/providers/:key/test", async (req) => {
     const key = (req.params as { key: string }).key as ProviderKey;
@@ -425,12 +444,14 @@ export async function registerRoutes(app: FastifyInstance) {
           break;
         }
         case "overpass": {
-          const { discoverBusinesses } = await import("./providers/discovery");
-          await discoverBusinesses({ lat: 51.5074, lon: -0.1278, radiusMeters: 150, industries: ["food.cafe"], limit: 3, country: null, countryCode: null });
+          const { testOverpass } = await import("./providers/discovery");
+          await testOverpass();
           break;
         }
-        case "tavily":
-          await tavilySearch("OpenStreetMap", { maxResults: 1 });
+        case "web_search":
+          if (!(await webSearch("OpenStreetMap official website", { maxResults: 1 })).length) {
+            throw new Error("The gateway returned no usable web sources.");
+          }
           break;
         case "llm":
           await llmJson<{ ok: boolean }>("Reply with JSON.", 'Return {"ok": true}.', { maxTokens: 20 });

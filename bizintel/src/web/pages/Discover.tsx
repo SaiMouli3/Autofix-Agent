@@ -105,7 +105,7 @@ export default function Discover() {
 
   const discoveryDown = providers?.find((p) => p.key === "overpass")?.state === "unavailable";
   const llm = providers?.find((p) => p.key === "llm");
-  const tavily = providers?.find((p) => p.key === "tavily");
+  const webSearch = providers?.find((p) => p.key === "web_search");
   const maxCap = cfg?.research.maxBusinessesPerSearch ?? 150;
 
   const submit = () => {
@@ -246,9 +246,9 @@ export default function Discover() {
 
           <Panel title="Research depth" id="depth" description="Deeper research visits more sources per company and takes longer." bodyClassName="p-4 space-y-3">
             <DepthSelector value={d.depth} onChange={(v) => set("depth", v)} />
-            {d.depth !== "fast" && (tavily?.state === "missing_credentials" || llm?.state === "missing_credentials") && (
+            {d.depth !== "fast" && (webSearch?.state === "missing_credentials" || llm?.state === "missing_credentials") && (
               <InlineAlert tone="info" title="Some research features are not configured">
-                {[tavily?.state === "missing_credentials" && "Web search (official website lookup, third-party sources)", llm?.state === "missing_credentials" && "Language model (structured summaries and opportunity analysis)"]
+                {[webSearch?.state === "missing_credentials" && "Web search (official website lookup, third-party sources)", llm?.state === "missing_credentials" && "Language model (structured summaries and opportunity analysis)"]
                   .filter(Boolean)
                   .join("; ")}{" "}
                 will be skipped. Contacts and facts published on company websites are still extracted.

@@ -12,6 +12,7 @@ import {
   LayoutDashboard,
   ListChecks,
   Mail,
+  MessageCircle,
   Settings,
   Target,
 } from "lucide-react";
@@ -23,6 +24,7 @@ import { Tooltip } from "../ui/primitives";
 export const NAV_PRIMARY = [
   { to: "/", label: "Overview", icon: LayoutDashboard, end: true },
   { to: "/discover", label: "Discover Businesses", icon: Compass },
+  { to: "/business-chat", label: "Business Chat", icon: MessageCircle },
   { to: "/businesses", label: "All Businesses", icon: Building2 },
   { to: "/lists", label: "Saved Lists", icon: ListChecks },
   { to: "/research", label: "Research Workspace", icon: FlaskConical },

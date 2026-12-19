@@ -12,7 +12,7 @@ const request = {
   lat: 35.01422,
   lon: 135.67622,
   radiusMeters: 350,
-  industries: ["restaurants"],
+  industries: ["food.cafe"],
   limit: 10,
   country: "Japan",
   countryCode: "JP",

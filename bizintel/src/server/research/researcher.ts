@@ -1,8 +1,8 @@
 import { domainOf, REPORT_SECTIONS, SIZE_BANDS } from "../../shared/domain";
-import { industryLabel } from "../../shared/industries";
+import { industryGroupOf, industryLabel } from "../../shared/industries";
 import type { Business, CompanyReport, EvidenceClass, ReportSection, ReportSectionKey, ResearchDepth } from "../../shared/types";
 import { llmConfigured, llmJson, llmModelName } from "../providers/llm";
-import { tavilyConfigured, tavilyExtract, tavilySearch } from "../providers/tavily";
+import { webSearch, webSearchConfigured } from "../providers/webSearch";
 import { getBusiness, updateBusiness } from "../repo/businesses";
 import { clearEvidence, insertEvidence, listContacts, logActivity, pageTexts, saveReport, upsertContact, upsertPage } from "../repo/research";
 import { getConfig } from "../repo/workspace";
@@ -48,6 +48,7 @@ const GENERIC_TOKENS = new Set([
   "the", "and", "inc", "llc", "pllc", "ltd", "limited", "company", "corp", "corporation", "gmbh", "group", "services", "service",
   "restaurant", "cafe", "coffee", "bar", "grill", "kitchen", "shop", "store", "market", "law", "legal", "office", "offices", "attorney",
   "attorneys", "lawyer", "lawyers", "firm", "dental", "dentist", "clinic", "medical", "health", "care", "center", "centre", "consulting",
+  "manufacturing", "industrial", "industries", "logistics", "freight", "transport", "warehouse", "warehousing", "distribution",
   "solutions", "associates", "partners", "studio", "salon", "auto", "repair", "hotel", "agency", "real", "estate", "insurance", "bank",
   "city", "north", "south", "east", "west", "new", "best", "first", "american", "national", "international", "global",
 ]);
@@ -79,13 +80,13 @@ export function matchOfficialSite(name: string, results: { url: string; title: s
 
 export async function identifyWebsite(b: Business, budget: Budget, signal?: AbortSignal): Promise<StepResult & { found: boolean }> {
   if (b.website) return { found: true, warnings: [] };
-  if (!tavilyConfigured()) return { found: false, warnings: ["Website lookup skipped: web search provider not configured."] };
+  if (!webSearchConfigured()) return { found: false, warnings: ["Website lookup skipped: web search provider not configured."] };
   if (!budget.take("web")) return { found: false, warnings: ["Website lookup skipped: web-search limit for this search reached."] };
   const q = `${b.name} ${[b.city, b.region, b.country].filter(Boolean).join(" ")} official website`;
-  const results = await tavilySearch(q, { maxResults: 6, signal });
+  const results = await webSearch(q, { maxResults: 6, signal });
   const match = matchOfficialSite(b.name, results);
   if (!match) return { found: false, warnings: [] };
-  updateBusiness(b.id, { website: match.url, website_source: "Web search (Tavily) — domain matches business name; not confirmed by map listing", research_status: "website_identified" });
+  updateBusiness(b.id, { website: match.url, website_source: "Web search (Experiential Labs) — domain matches business name; not confirmed by map listing", research_status: "website_identified" });
   logActivity({ businessId: b.id, type: "website_identified", message: `Official website identified via web search: ${match.url}` });
   return { found: true, warnings: [] };
 }
@@ -106,25 +107,7 @@ export async function enrichFromWebsite(businessId: string, maxPages: number, si
   }
 
   const fetched = [await fetchPage(homeUrl, "home", signal)];
-  let homeHtml = fetched[0].html;
-
-  if (!homeHtml && tavilyConfigured()) {
-    // Some sites block simple HTTP clients; fall back to the extraction provider for the home page.
-    try {
-      const ex = await tavilyExtract([homeUrl], signal);
-      if (ex.results[0]?.raw_content) {
-        homeHtml = null;
-        upsertPage({
-          businessId, url: homeUrl, title: null, category: "home", status: "retrieved", httpStatus: null, retrievedAt: nowIso(),
-          extractedFields: [], warnings: [`Direct retrieval failed (${fetched[0].error}); content retrieved via Tavily Extract.`], summary: null, text: ex.results[0].raw_content.slice(0, 60_000),
-        });
-        warnings.push("Home page retrieved through extraction fallback; links and structured data unavailable.");
-        fetched[0] = { ...fetched[0], status: "skipped" };
-      }
-    } catch (e) {
-      warnings.push(`Extraction fallback failed: ${(e as Error).message}`);
-    }
-  }
+  const homeHtml = fetched[0].html;
 
   if (homeHtml) {
     const plan = planPages(homeHtml, fetched[0].finalUrl, maxPages).filter((p) => allowed(new URL(p.url).pathname));
@@ -233,11 +216,17 @@ Rules:
 - Return at most 15 claims, choosing the most informative ones.
 Reply with a single JSON object only.`;
 
+const SECTOR_RESEARCH_PRIORITIES: Record<string, string> = {
+  industrial: "Check for published products, production processes, capabilities, certifications and industries served. Keep company claims separate from independent evidence.",
+  logistics: "Check for published routes, service areas, freight modes, warehousing and fulfillment services. Include capacity, temperature controls or accreditations only where sourced.",
+};
+
 function buildPrompt(b: Business, docs: { url: string; title: string | null; kind: string; text: string }[], offering: string, needKeywords: string[]): string {
   const sectionKeys = REPORT_SECTIONS.map((s) => s.key).join(", ");
   const docText = docs.map((d, i) => `### Document ${i + 1} (${d.kind})\nURL: ${d.url}\nTitle: ${d.title ?? "—"}\n${d.text}`).join("\n\n");
   return `Company: ${b.name}
 Category: ${b.category ?? "unknown"} (${industryLabel(b.industry)})
+${SECTOR_RESEARCH_PRIORITIES[industryGroupOf(b.industry)?.key ?? ""] ?? ""}
 Address: ${b.address ?? "unknown"}, ${b.country ?? ""}
 Official website: ${b.website ?? "unknown"}
 ${offering ? `\nThe research is being done by a team that offers: ${offering}\nWhen writing "opportunities", describe only operational needs that the sources give evidence for; label anything else a hypothesis.` : ""}
@@ -284,16 +273,20 @@ export async function researchCompany(businessId: string, depth: ResearchDepth, 
   }));
 
   if (depth === "deep") {
-    if (!tavilyConfigured()) warnings.push("Third-party source research skipped: web search provider not configured.");
+    if (!webSearchConfigured()) warnings.push("Third-party source research skipped: web search provider not configured.");
     else if (!budget.take("web")) warnings.push("Third-party source research skipped: web-search limit reached.");
     else {
       try {
         const site = domainOf(b.website);
-        const results = await tavilySearch(`"${b.name}" ${b.city ?? b.region ?? ""}`.trim(), { maxResults: 6, excludeDomains: site ? [site] : undefined, signal });
-        for (const r of results.filter((r) => !isDirectory(r.url) || r.content.length > 200)) {
-          docs.push({ url: r.url, title: r.title, kind: "third-party web source", text: r.content, sourceType: "third_party", publishedAt: r.published_date ?? null });
+        const results = await webSearch(`"${b.name}" ${b.city ?? b.region ?? ""}`.trim(), { maxResults: 6, excludeDomains: site ? [site] : undefined, signal });
+        for (const r of results.filter((r) => r.content && (!isDirectory(r.url) || r.content.length > 200))) {
+          docs.push({ url: r.url, title: r.title, kind: "third-party web source", text: r.content, sourceType: "third_party", publishedAt: null });
+        }
+        if (results.some((r) => !r.content)) {
+          warnings.push("Some web citations did not contain a source excerpt, so they were omitted from the evidence review.");
         }
       } catch (e) {
+        if (signal?.aborted) throw e;
         warnings.push(`Third-party research failed: ${(e as Error).message}`);
       }
     }

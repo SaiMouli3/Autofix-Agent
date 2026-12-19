@@ -33,16 +33,16 @@ Checks: `npm run typecheck`, `npm run lint`, `npm test`.
 
 1. Merge this app into the branch Render deploys, or select this branch when creating the Blueprint.
 2. In Render, choose **New → Blueprint** and pick this repository.
-3. When prompted, fill in the secret values: `TAVILY_API_KEY`, `LLM_API_KEY`, `BASIC_AUTH_USER`, `BASIC_AUTH_PASSWORD` and `BIZINTEL_USER_AGENT`.
+3. When prompted, fill in the secret values: `LLM_API_KEY`, `BASIC_AUTH_USER`, `BASIC_AUTH_PASSWORD` and `BIZINTEL_USER_AGENT`.
 
-**Always set `BASIC_AUTH_USER` and `BASIC_AUTH_PASSWORD` on a public URL.** The app has no sign-in. Without them, anyone with the link can run searches on your Tavily and model credits.
+**Always set `BASIC_AUTH_USER` and `BASIC_AUTH_PASSWORD` on a public URL.** The app has no sign-in. Without them, anyone with the link can run searches on your Experiential Labs search and model credits.
 
 ## Architecture
 
 ```
 src/shared/   Types, industry taxonomy and domain helpers shared by API and UI
 src/server/   Fastify API, SQLite (node:sqlite), background job lanes
-  providers/  Photon, Nominatim, Overpass, Tavily, OpenAI-compatible LLM, status registry
+  providers/  Photon, Nominatim, Overpass, Experiential Labs Web Search, OpenAI-compatible LLM, status registry
   research/   Crawler, HTML extraction, researcher (grounded evidence), scoring, outreach
   jobs/       Search pipeline, research jobs, exports (CSV/XLSX streaming)
   repo/       Data access
@@ -63,7 +63,17 @@ tests/        Vitest unit tests (extraction, grounding, scoring, dedupe, CSV saf
 7. **Analyze opportunities**: a deterministic, explainable score built from workspace-configured weights.
 8. **Prepare results**.
 
+Manufacturing & Industrial and Logistics & Supply Chain are separate Discover groups with sector-specific research guidance. Saved Logistics & Warehousing filters still match logistics offices and warehouses.
+
+Experiential Labs web search uses the existing Experiential Labs key by default. Third-party claims require a source excerpt supplied with the citation. Company pages are retrieved by the existing robots-aware website crawler.
+
 Results appear in the table as soon as discovery finishes, so one slow website never blocks the rest. Per-search caps on model and web-search calls bound cost.
+
+## Business chat
+
+Open **Business Chat** and type a question. Include any location, service, company size, or market constraints directly in the message. Replies list public citations and label prospects as possible fits. The latest two exchanges are sent for follow-up questions. Chat does not save business records or send outreach.
+
+GPT-6 Luna is the default. The model menu also includes Claude Haiku 5.5 and GPT-6.1 Terra. `EXPLABS_CHAT_MODELS` configures additional choices. If a model is unavailable or rate-limited, chat makes one attempt with a different listed model and shows the model used. Credit or key errors surface directly.
 
 ## Providers
 
@@ -73,7 +83,7 @@ Results appear in the table as soon as discovery finishes, so one slow website n
 | Nominatim (OSM) | Reverse geocoding, fallback discovery | none (1 req/s policy) | working |
 | Overpass (OSM) | Radius business discovery | none | working (mirror failover) |
 | Built-in crawler | Official website pages | none | working |
-| Tavily | Website lookup, third-party sources, extraction fallback | `TAVILY_API_KEY` | working |
+| Experiential Labs Web Search | Official website lookup and third-party citations | Experiential Labs `LLM_API_KEY` or `EXPLABS_WEB_SEARCH_API_KEY` | Uses `EXPLABS_WEB_SEARCH_MODEL` (default `gpt-6-luna`) |
 | Language model | Summaries, evidence classification, opportunities, outreach | `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` (optional `LLM_TEMPERATURE`) | working — tested with Experiential Labs (`https://api.experientiallabs.ai/v1`, model `claude-haiku-5.5`) |
 
 Without a language model, research still extracts published facts and contacts. Reports are then labelled "extraction only".

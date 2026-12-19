@@ -1,4 +1,4 @@
-import { expandIndustries, industryGroupOf } from "../../shared/industries";
+import { industryFilterKeys, industryGroupOf } from "../../shared/industries";
 import type { Business, CompanyReport, Contact, Evidence, Opportunity, QualificationConfig, ScoreComponent } from "../../shared/types";
 
 export interface ScoringInput {
@@ -30,8 +30,8 @@ export function scoreBusiness(input: ScoringInput): { score: number; components:
           value = 0.5;
           rationale = "No target industries configured — neutral.";
         } else {
-          const leaves = new Set(expandIndustries(config.targetIndustries).map((l) => l.key));
-          const groups = new Set(config.targetIndustries.map((k) => k.split(".")[0]));
+          const leaves = new Set(industryFilterKeys(config.targetIndustries));
+          const groups = new Set(config.targetIndustries.map((key) => industryGroupOf(key)?.key));
           if (b.industry && leaves.has(b.industry)) {
             value = 1;
             rationale = "Industry is one of the configured targets.";

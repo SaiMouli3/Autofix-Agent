@@ -2,6 +2,8 @@ import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 
 const env = process.env;
+export const EXPERIENTIAL_LABS_BASE_URL = "https://api.experientiallabs.ai/v1";
+const experientialLlm = env.LLM_BASE_URL?.replace(/\/+$/, "") === EXPERIENTIAL_LABS_BASE_URL;
 
 const dataDir = resolve(env.BIZINTEL_DATA_DIR ?? "data");
 mkdirSync(resolve(dataDir, "exports"), { recursive: true });
@@ -17,7 +19,12 @@ export const config = {
   /** Identifies this application to public data providers (required by OSM usage policies). */
   userAgent: env.BIZINTEL_USER_AGENT ?? "BizIntel/0.1 (business research platform)",
   contactEmail: env.BIZINTEL_CONTACT_EMAIL ?? null,
-  tavilyApiKey: env.TAVILY_API_KEY ?? null,
+  webSearch: {
+    apiKey: env.EXPLABS_WEB_SEARCH_API_KEY?.trim() || (experientialLlm ? env.LLM_API_KEY?.trim() : null) || null,
+    model: env.EXPLABS_WEB_SEARCH_MODEL?.trim() || "gpt-6-luna",
+    chatModels: (env.EXPLABS_CHAT_MODELS ?? "gpt-6-luna,claude-haiku-5.5,gpt-6.1-terra")
+      .split(",").map((model) => model.trim()).filter(Boolean),
+  },
   /** When both are set, every request except the health check requires HTTP Basic auth. */
   basicAuth: env.BASIC_AUTH_USER && env.BASIC_AUTH_PASSWORD ? { user: env.BASIC_AUTH_USER, password: env.BASIC_AUTH_PASSWORD } : null,
   llm: {

@@ -123,10 +123,11 @@ async function overpass(req: DiscoveryRequest, leaves: IndustryLeaf[]): Promise<
         body: `data=${encodeURIComponent(query)}`,
         timeoutMs: 60_000,
         signal: req.signal,
+      }, (data) => {
+        if (!Array.isArray(data?.elements) || (data.remark && !data.elements.length)) {
+          throw new ProviderError("overpass", data?.remark || "Missing Overpass results");
+        }
       });
-      if (!Array.isArray(data?.elements)) {
-        throw new ProviderError("overpass", data?.remark || "Missing Overpass results");
-      }
       const businesses: DiscoveredBusiness[] = [];
       for (const el of data.elements) {
         const lat = el.lat ?? el.center?.lat;
@@ -180,8 +181,9 @@ async function nominatimFallback(req: DiscoveryRequest, leaves: IndustryLeaf[]):
   if (leaves.length > MAX_TERMS) warnings.push(`Only the first ${MAX_TERMS} of ${leaves.length} selected categories were searched by the fallback provider.`);
   const out = new Map<string, DiscoveredBusiness>();
   let raw = 0;
+  let successfulRequests = 0;
   for (const leaf of terms) {
-    if (req.signal?.aborted) break;
+    req.signal?.throwIfAborted();
     const url = `${config.nominatimUrl}/search?format=jsonv2&q=${encodeURIComponent(leaf.term)}&viewbox=${viewbox}&bounded=1&extratags=1&addressdetails=1&limit=50`;
     let places: NominatimPlace[];
     try {
@@ -191,6 +193,7 @@ async function nominatimFallback(req: DiscoveryRequest, leaves: IndustryLeaf[]):
       warnings.push(`Nominatim search for "${leaf.term}" failed: ${(e as Error).message}`);
       continue;
     }
+    successfulRequests++;
     raw += places.length;
     for (const p of places) {
       const lat = Number(p.lat);
@@ -213,6 +216,9 @@ async function nominatimFallback(req: DiscoveryRequest, leaves: IndustryLeaf[]):
     }
     if (out.size >= req.limit * 1.5) break;
   }
+  if (terms.length && !successfulRequests) {
+    throw new ProviderError("nominatim", `Fallback discovery failed: ${warnings[1] ?? warnings[0]}`);
+  }
   return { provider: "OpenStreetMap via Nominatim (fallback)", businesses: [...out.values()], warnings, rawCount: raw };
 }
 
@@ -222,8 +228,24 @@ export async function discoverBusinesses(req: DiscoveryRequest): Promise<Discove
     return await overpass(req, leaves);
   } catch (e) {
     if (req.signal?.aborted) throw e;
-    const fallback = await nominatimFallback(req, leaves);
-    fallback.warnings.unshift((e as Error).message);
-    return fallback;
+    try {
+      const fallback = await nominatimFallback(req, leaves);
+      fallback.warnings.unshift((e as Error).message);
+      return fallback;
+    } catch (fallbackError) {
+      req.signal?.throwIfAborted();
+      throw new ProviderError("overpass", `${(e as Error).message} | ${(fallbackError as Error).message}`);
+    }
   }
+}
+
+
+/** Test Overpass itself so a working Nominatim fallback cannot mask a failed connection. */
+export async function testOverpass(): Promise<void> {
+  const req = {
+    lat: 51.5074, lon: -0.1278, radiusMeters: 150, industries: ["food.cafe"],
+    limit: 3, country: null, countryCode: null,
+  };
+  const result = await overpass(req, expandIndustries(req.industries));
+  if (result.warnings.length) throw new ProviderError("overpass", result.warnings.join(" | "));
 }

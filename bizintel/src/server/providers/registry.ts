@@ -4,7 +4,7 @@ import { config, llmConfigured } from "../config";
 import { get, run } from "../db";
 import { maskSecret, nowIso } from "../util";
 
-export type ProviderKey = "photon" | "locationiq" | "nominatim" | "overpass" | "tavily" | "llm" | "website_crawler";
+export type ProviderKey = "photon" | "locationiq" | "nominatim" | "overpass" | "web_search" | "llm" | "website_crawler";
 
 interface ProviderMeta {
   name: string;
@@ -57,14 +57,15 @@ export const PROVIDERS: Record<ProviderKey, ProviderMeta> = {
     key: () => null,
     detail: () => `${config.overpassUrls.length} endpoint(s) configured with automatic failover.`,
   },
-  tavily: {
-    name: "Tavily",
-    purpose: "Official website lookup, third-party source research, page extraction fallback",
+  web_search: {
+    name: "Experiential Labs Web Search",
+    purpose: "Official website lookup and cited third-party research",
     requiresKey: true,
-    docsUrl: "https://docs.tavily.com",
+    docsUrl: "https://docs.experientiallabs.ai/docs/chat-completions#web-search",
     testable: true,
-    configured: () => Boolean(config.tavilyApiKey),
-    key: () => config.tavilyApiKey,
+    configured: () => Boolean(config.webSearch.apiKey),
+    key: () => config.webSearch.apiKey,
+    detail: () => `Search model: ${config.webSearch.model}. Gateway searches use Experiential Labs credits.`,
   },
   llm: {
     name: config.llm.providerName,
@@ -99,7 +100,9 @@ interface StatRow {
 export function recordSuccess(provider: ProviderKey) {
   run(
     `INSERT INTO provider_stats (provider, request_count, last_success_at) VALUES (?, 1, ?)
-     ON CONFLICT(provider) DO UPDATE SET request_count = request_count + 1, last_success_at = excluded.last_success_at`,
+     ON CONFLICT(provider) DO UPDATE SET request_count = request_count + 1,
+       last_success_at = excluded.last_success_at,
+       rate_limited_until = CASE WHEN excluded.provider = 'overpass' THEN NULL ELSE rate_limited_until END`,
     [provider, nowIso()],
   );
 }

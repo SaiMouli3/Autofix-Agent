@@ -108,13 +108,23 @@ export const INDUSTRIES: IndustryGroup[] = [
     ],
   },
   {
+    key: "logistics",
+    label: "Logistics & Supply Chain",
+    children: [
+      leaf("logistics.warehousing", "Warehousing & Distribution", [["industrial", "warehouse"]], "warehouse and distribution center"),
+      leaf("logistics.freight", "Freight Carriers & Forwarders", [["office", "transport"]], "freight forwarder"),
+      leaf("logistics.courier", "Courier & Parcel Delivery", [["office", "courier"]], "courier"),
+      leaf("logistics.third_party", "Third-Party Logistics & Fulfillment", [["office", "logistics"]], "third-party logistics"),
+    ],
+  },
+  {
     key: "industrial",
     label: "Manufacturing & Industrial",
     children: [
       leaf("industrial.manufacturing", "Manufacturing", [["man_made", "works"], ["industrial", "factory"]], "manufacturer"),
       leaf("industrial.metal", "Metalwork", [["craft", "metal_construction"], ["craft", "welder"]], "metal fabrication"),
       leaf("industrial.printing", "Printing", [["craft", "printer"], ["shop", "copyshop"]], "printing company"),
-      leaf("industrial.logistics", "Logistics & Warehousing", [["office", "logistics"], ["industrial", "warehouse"]], "logistics company"),
+      leaf("industrial.supplies", "Industrial & Trade Suppliers", [["shop", "trade"]], "industrial supply company"),
     ],
   },
   {
@@ -165,6 +175,8 @@ export const INDUSTRIES: IndustryGroup[] = [
 
 export const INDUSTRY_LEAVES: IndustryLeaf[] = INDUSTRIES.flatMap((g) => g.children);
 
+const LEGACY_LOGISTICS = "industrial.logistics";
+const legacyLogisticsKeys = ["logistics.third_party", "logistics.warehousing"];
 const leafIndex = new Map(INDUSTRY_LEAVES.map((l) => [l.key, l]));
 const groupIndex = new Map(INDUSTRIES.map((g) => [g.key, g]));
 
@@ -172,7 +184,7 @@ const groupIndex = new Map(INDUSTRIES.map((g) => [g.key, g]));
 export function expandIndustries(keys: string[]): IndustryLeaf[] {
   if (keys.length === 0) return INDUSTRY_LEAVES;
   const out = new Map<string, IndustryLeaf>();
-  for (const key of keys) {
+  for (const key of keys.flatMap((key) => key === LEGACY_LOGISTICS ? legacyLogisticsKeys : [key])) {
     const group = groupIndex.get(key);
     if (group) group.children.forEach((c) => out.set(c.key, c));
     const l = leafIndex.get(key);
@@ -181,13 +193,22 @@ export function expandIndustries(keys: string[]): IndustryLeaf[] {
   return [...out.values()];
 }
 
+/** Include the old coarse logistics label when filtering previously saved businesses. */
+export function industryFilterKeys(keys: string[]): string[] {
+  const ids = expandIndustries(keys).map((item) => item.key);
+  if (legacyLogisticsKeys.some((key) => ids.includes(key))) ids.push(LEGACY_LOGISTICS);
+  return ids;
+}
+
 export function industryLabel(key: string | null | undefined): string {
   if (!key) return "Uncategorized";
+  if (key === LEGACY_LOGISTICS) return "Logistics & Warehousing";
   return leafIndex.get(key)?.label ?? groupIndex.get(key)?.label ?? key;
 }
 
 export function industryGroupOf(key: string | null | undefined): IndustryGroup | undefined {
   if (!key) return undefined;
+  if (key === LEGACY_LOGISTICS) return groupIndex.get("logistics");
   return groupIndex.get(key.split(".")[0]);
 }
 
